@@ -3,20 +3,81 @@
 <meta name="robots" content="noindex, nofollow">
 <title>Informe diario de agenda — COC</title>
 <link rel="preconnect" href="https://fonts.googleapis.com"><link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Source+Serif+4:wght@400&display=swap" rel="stylesheet">
-</head><body><div id="dash-root"><p style="font-family:system-ui,sans-serif;color:#667085;padding:40px 16px;text-align:center">Cargando informe…</p></div>
+<style>
+.acc-msj { font-family: Inter, system-ui, sans-serif; color: #667085; padding: 40px 16px; text-align: center; }
+.acc { font-family: Inter, system-ui, sans-serif; max-width: 22rem; margin: 12vh auto 0; padding: 28px 24px; box-sizing: border-box; background: #fff; color: #1d2433; border: 1px solid #e3e6eb; border-radius: 14px; }
+.acc h1 { font: 400 1.5rem "Source Serif 4", Georgia, serif; margin: 0 0 6px; }
+.acc p { margin: 0 0 18px; font-size: .9rem; line-height: 1.45; color: #5a6474; }
+.acc label { display: block; font-size: .85rem; font-weight: 500; margin-bottom: 6px; }
+.acc input[type=password], .acc input[type=text] { width: 100%; box-sizing: border-box; font: inherit; font-size: 1rem; padding: 11px 12px; border: 1px solid #98a2b3; border-radius: 8px; background: #fff; color: #1d2433; }
+.acc .op { display: flex; align-items: center; gap: 8px; font-weight: 400; margin: 12px 0 0; min-height: 24px; }
+.acc button { width: 100%; margin-top: 18px; font: 600 1rem Inter, system-ui, sans-serif; padding: 12px; border: 0; border-radius: 8px; background: #2f55a4; color: #fff; cursor: pointer; }
+.acc button:disabled { opacity: .6; cursor: default; }
+.acc .err { color: #b42318; margin: 10px 0 0; min-height: 1.3em; }
+.acc-salir { font-family: Inter, system-ui, sans-serif; font-size: .8rem; text-align: center; padding: 0 16px 28px; }
+.acc-salir button { background: none; border: 0; color: #667085; text-decoration: underline; cursor: pointer; font: inherit; padding: 8px; }
+@media print { .acc-salir { display: none; } }
+@media (prefers-color-scheme: dark) { body:has(.acc), body:has(.acc-msj) { background: #10131a; } }
+</style>
+</head><body><div id="dash-root"><p class="acc-msj">Cargando informe…</p></div>
 <script>
-// La página y los datos los publica el Apps Script "Informe COC" (se actualiza cada hora).
+// La página y los datos los entrega el Apps Script "Informe COC", solo con una clave de acceso válida.
 (function () {
   var U = 'https://script.google.com/macros/s/AKfycbxRFT_0WiRQIKCWEpWqLU0pxHVXgO0WuBB7VQM1KkuE3y9LOUyVTZMjxtkuO9H3KuCyBw/exec';
-  var root = document.getElementById('dash-root');
-  fetch(U + '?v=' + Date.now()).then(function (r) { return r.json(); }).then(function (j) {
-    if (!j || !j.pagina) throw new Error('sin página');
+  var K = 'coc-informe-clave', root = document.getElementById('dash-root');
+  function leer() { try { return localStorage.getItem(K) || ''; } catch (e) { return ''; } }
+  function guardar(c) { try { if (c) localStorage.setItem(K, c); else localStorage.removeItem(K); } catch (e) {} }
+  function mensaje(t) { root.innerHTML = '<p class="acc-msj"></p>'; root.firstChild.textContent = t; }
+  function consultar() { return fetch(U + '?v=' + Date.now()).then(function (r) { return r.json(); }); }
+  // text/plain evita la consulta previa del navegador, que Apps Script no responde
+  function pedir(clave) { return fetch(U, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify({ clave: clave }) }).then(function (r) { return r.json(); }); }
+  function mostrar(j, conClave) {
     window.__DATOS = j;
     root.innerHTML = j.pagina;
     root.querySelectorAll('script').forEach(function (o) { var s = document.createElement('script'); s.textContent = o.textContent; o.replaceWith(s); });
-  }).catch(function () {
-    root.innerHTML = '<p style="font-family:system-ui,sans-serif;color:#667085;padding:40px 16px;text-align:center">No se pudo cargar el informe. Probá recargar la página en unos minutos.</p>';
-  });
+    if (!conClave) return;
+    var d = document.createElement('div'); d.className = 'acc-salir';
+    var b = document.createElement('button'); b.type = 'button'; b.textContent = 'Olvidar la clave en este dispositivo';
+    b.onclick = function () { guardar(''); location.reload(); };
+    d.appendChild(b); document.body.appendChild(d);
+  }
+  function ingreso(aviso) {
+    root.innerHTML = '<form class="acc" novalidate><h1>Informe de agenda — COC</h1><p>Ingresá la clave de acceso que te dieron en el centro.</p>' +
+      '<label for="acc-c">Clave de acceso</label><input id="acc-c" type="password" autocomplete="current-password" autocapitalize="characters" spellcheck="false">' +
+      '<label class="op"><input type="checkbox" id="acc-v"> Ver la clave</label>' +
+      '<label class="op"><input type="checkbox" id="acc-r" checked> Recordarla en este dispositivo</label>' +
+      '<p class="err" role="alert"></p><button type="submit">Entrar</button></form>';
+    var f = root.querySelector('form'), c = root.querySelector('#acc-c'), er = root.querySelector('.err'), b = root.querySelector('button');
+    er.textContent = aviso || ''; c.focus();
+    root.querySelector('#acc-v').onchange = function (e) { c.type = e.target.checked ? 'text' : 'password'; };
+    f.onsubmit = function (e) {
+      e.preventDefault();
+      var v = c.value.trim(), rec = root.querySelector('#acc-r').checked;
+      if (!v) { er.textContent = 'Escribí la clave.'; c.focus(); return; }
+      b.disabled = true; b.textContent = 'Abriendo…'; er.textContent = '';
+      pedir(v).then(function (j) {
+        if (j && j.pagina) { guardar(rec ? v : ''); mostrar(j, true); return; }
+        b.disabled = false; b.textContent = 'Entrar';
+        er.textContent = j && j.error === 'clave' ? 'La clave no es correcta. Revisala o pedila de nuevo.' : 'El informe todavía no tiene datos. Probá en unos minutos.';
+        c.focus(); c.select();
+      }).catch(function () { b.disabled = false; b.textContent = 'Entrar'; er.textContent = 'No se pudo conectar. Revisá internet y probá de nuevo.'; });
+    };
+  }
+  function sinClave() {
+    return consultar().then(function (j) {
+      if (j && j.pagina) mostrar(j, false); // mientras el Apps Script no pida clave
+      else if (j && j.clave) ingreso();
+      else throw new Error('sin datos');
+    });
+  }
+  var falla = function () { mensaje('No se pudo cargar el informe. Probá recargar la página en unos minutos.'); };
+  var g = leer();
+  if (!g) { sinClave().catch(falla); return; }
+  pedir(g).then(function (j) {
+    if (j && j.pagina) { mostrar(j, true); return; }
+    if (j && j.error === 'clave') { guardar(''); ingreso('La clave guardada ya no sirve. Pedí la nueva.'); return; }
+    throw new Error('sin datos');
+  }).catch(function () { return sinClave().catch(falla); });
 })();
 </script>
 </body></html>
